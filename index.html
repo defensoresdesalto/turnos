@@ -588,12 +588,12 @@
     try {
       const clave = { usuario: $('usuario').value, clave: $('clave').value };
       const p = await run('staffLogin', clave);
-      estado.clave = clave; estado.rol = p.rol;
+      estado.clave = clave; estado.rol = p.rol; estado.misCanchas = p.canchas;
       $('staffQuien').textContent = p.rol === 'admin' ? 'Administración' : 'Encargado';
       const sub = el('small', '', p.rol === 'admin' ? 'Todas las canchas' : p.canchas.join(' y '));
       $('staffQuien').append(sub);
       mostrar('tabIngresos', p.rol === 'admin');
-      mostrar('tabPracticas', p.rol === 'admin');
+      mostrar('tabPracticas', true);
       mostrar('staffLogin', false);
       mostrar('staffPanel', true);
       abrirTab('proximas');
@@ -700,7 +700,7 @@
 
     const campo = (texto, control) => { const l = el('label', '', texto); l.htmlFor = control.id; form.append(l, control); return control; };
     const sCancha = el('select'); sCancha.id = 'pCancha';
-    opciones(sCancha, d.canchas.filter(c => c.habilitada).map(c => [c.nombre, c.nombre]));
+    opciones(sCancha, d.canchas.filter(c => c.habilitada && (estado.misCanchas || []).indexOf(c.nombre) >= 0).map(c => [c.nombre, c.nombre]));
     campo('Cancha', sCancha);
 
     const sMotivo = el('select'); sMotivo.id = 'pMotivo';
