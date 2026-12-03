@@ -104,6 +104,12 @@
   label{display:block;font-size:15px;font-weight:600;margin:14px 0 6px}
   input{width:100%;padding:14px;border:1.5px solid var(--borde);border-radius:12px;font:inherit;background:#fff;color:var(--tinta)}
   input:focus{outline:none;border-color:var(--cesped);box-shadow:0 0 0 3px rgba(0,132,30,.18)}
+  select{width:100%;padding:13px 12px;border:1.5px solid transparent;border-radius:12px;font:inherit;background:#fff;color:#1a1a1a}
+  select:focus{outline:none;border-color:var(--amarillo);box-shadow:0 0 0 3px rgba(249,241,18,.35)}
+  .dos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .check{display:flex;gap:10px;align-items:center;margin:16px 0 4px;font-weight:600;color:#fff}
+  .check input{width:22px;height:22px;flex:none;accent-color:var(--amarillo)}
+  .exito{color:var(--amarillo);font-weight:700;margin-top:10px}
   .ayuda{font-size:13px;color:var(--gris);margin-top:4px}
   .error{color:var(--rojo);font-size:14px;margin-top:10px;min-height:1em}
   .cerrar{position:absolute;top:12px;right:12px;border:0;background:var(--fondo);width:36px;height:36px;border-radius:50%;cursor:pointer;font-size:18px}
@@ -303,6 +309,7 @@
       <div class="tabs">
         <button class="tab sel" data-t="proximas">Próximas</button>
         <button class="tab" data-t="pasadas">Anteriores</button>
+        <button class="tab oculto" data-t="practicas" id="tabPracticas">Prácticas</button>
         <button class="tab oculto" data-t="ingresos" id="tabIngresos">Ingresos</button>
       </div>
       <div id="staffContenido"></div>
@@ -491,7 +498,7 @@
       else if (!turnos.some(t => t.libre)) cont.append(el('div', 'vacio', 'Ese día ya está todo reservado. Probá con otro día.'));
       turnos.forEach(t => {
         const b = el('button', 'hora');
-        b.append(el('b', '', t.desde), el('small', '', t.libre ? 'hasta ' + t.hasta : (t.estado === 'reservado' ? 'Reservado' : 'Ya pasó')));
+        b.append(el('b', '', t.desde), el('small', '', t.libre ? 'hasta ' + t.hasta : (t.estado === 'reservado' ? 'Reservado' : (t.estado === 'practica' ? 'Práctica' : 'Ya pasó'))));
         b.disabled = !t.libre;
         b.onclick = () => {
           estado.turno = t;
@@ -586,6 +593,7 @@
       const sub = el('small', '', p.rol === 'admin' ? 'Todas las canchas' : p.canchas.join(' y '));
       $('staffQuien').append(sub);
       mostrar('tabIngresos', p.rol === 'admin');
+      mostrar('tabPracticas', p.rol === 'admin');
       mostrar('staffLogin', false);
       mostrar('staffPanel', true);
       abrirTab('proximas');
@@ -609,7 +617,9 @@
 
   function abrirTab(t) {
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('sel', x.dataset.t === t));
-    if (t === 'ingresos') cargarIngresos(); else cargarReservas(t === 'pasadas');
+    if (t === 'ingresos') cargarIngresos();
+    else if (t === 'practicas') cargarPracticas();
+    else cargarReservas(t === 'pasadas');
   }
 
   // Minutos que faltan para el turno, con la hora de Argentina
@@ -667,13 +677,112 @@
         };
         const activa = r.estado === 'Pendiente' || r.estado === 'Confirmada';
         if (!pasadas && r.estado === 'Pendiente') accion('Confirmar', 'Confirmada', 'ok');
-        if (!pasadas && activa) accion('Cancelar', 'Cancelada');
+        if (!pasadas && (activa || r.estado === 'Práctica')) accion('Cancelar', 'Cancelada');
         if (activa && (pasadas || r.fecha === hoyISO())) accion('No vino', 'No vino');
         if (acciones.childElementCount) caja.append(acciones);
         cont.append(caja);
       });
     } catch (e) {
       cont.replaceChildren(el('div', 'error', msgError(e)));
+    }
+  }
+
+  /* ---------- Prácticas del club: ocupan la cancha y no se cobran ---------- */
+  function hh(m) { return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+  function opciones(sel, lista) { sel.replaceChildren(...lista.map(o => { const op = el('option', '', o[1]); op.value = o[0]; return op; })); }
+
+  async function cargarPracticas() {
+    const cont = $('staffContenido');
+    cont.replaceChildren();
+    const d = estado.datos;
+    const form = el('div');
+    form.append(el('p', 'muted', 'Elegí el horario en que la cancha la usan inferiores o infantiles. Ese horario aparece ocupado en la web y no se cobra.'));
+
+    const campo = (texto, control) => { const l = el('label', '', texto); l.htmlFor = control.id; form.append(l, control); return control; };
+    const sCancha = el('select'); sCancha.id = 'pCancha';
+    opciones(sCancha, d.canchas.filter(c => c.habilitada).map(c => [c.nombre, c.nombre]));
+    campo('Cancha', sCancha);
+
+    const sMotivo = el('select'); sMotivo.id = 'pMotivo';
+    opciones(sMotivo, [['Práctica de inferiores', 'Práctica de inferiores'], ['Práctica de infantiles', 'Práctica de infantiles'], ['otro', 'Otro uso del club']]);
+    campo('Qué práctica es', sMotivo);
+    const iOtro = el('input'); iOtro.id = 'pOtro'; iOtro.placeholder = 'Ej.: Práctica de femenino'; iOtro.maxLength = 60;
+    const lOtro = el('label', 'oculto', 'Escribí cuál'); lOtro.htmlFor = 'pOtro'; lOtro.id = 'pOtroL';
+    iOtro.classList.add('oculto'); form.append(lOtro, iOtro);
+    sMotivo.onchange = () => { const o = sMotivo.value === 'otro'; lOtro.classList.toggle('oculto', !o); iOtro.classList.toggle('oculto', !o); };
+
+    const sFecha = el('select'); sFecha.id = 'pFecha';
+    opciones(sFecha, d.fechas.map(f => [f.iso, f.dia.charAt(0).toUpperCase() + f.dia.slice(1) + ' ' + f.num + '/' + f.mes]));
+    campo('Día', sFecha);
+
+    const ap = (d.apertura || 0) * 60, ci = (d.cierre || 24) * 60;
+    const horas = []; for (let m = ap; m <= ci; m += 30) horas.push(m);
+    const fila = el('div', 'dos');
+    const cDesde = el('div'), cHasta = el('div');
+    const sDesde = el('select'); sDesde.id = 'pDesde'; opciones(sDesde, horas.slice(0, -1).map(m => [hh(m), hh(m)]));
+    const sHasta = el('select'); sHasta.id = 'pHasta'; opciones(sHasta, horas.slice(1).map(m => [hh(m), hh(m)]));
+    const lD = el('label', '', 'Desde'); lD.htmlFor = 'pDesde'; const lH = el('label', '', 'Hasta'); lH.htmlFor = 'pHasta';
+    cDesde.append(lD, sDesde); cHasta.append(lH, sHasta); fila.append(cDesde, cHasta); form.append(fila);
+    const i18 = horas.indexOf(18 * 60); if (i18 >= 0 && i18 < horas.length - 2) { sDesde.value = hh(18 * 60); sHasta.value = hh(20 * 60); }
+
+    const lCheck = el('label', 'check'); const cSemanal = el('input'); cSemanal.type = 'checkbox'; cSemanal.id = 'pSemanal';
+    lCheck.append(cSemanal, document.createTextNode('Repetir todas las semanas'));
+    form.append(lCheck);
+
+    const btn = el('button', 'btn verde ancho', 'Guardar práctica');
+    const msg = el('div', 'error'); const ok = el('div', 'exito');
+    form.append(btn, msg, ok);
+    cont.append(form);
+
+    const lista = el('div');
+    cont.append(el('div', 'fecha-t', 'Próximas prácticas'), lista);
+
+    btn.onclick = async () => {
+      msg.textContent = ''; ok.textContent = '';
+      const motivo = sMotivo.value === 'otro' ? iOtro.value.trim() : sMotivo.value;
+      if (!motivo) { msg.textContent = 'Escribí qué práctica es.'; return; }
+      if (sHasta.value <= sDesde.value) { msg.textContent = 'La hora de fin tiene que ser después de la de inicio.'; return; }
+      btn.disabled = true; btn.textContent = 'Guardando…';
+      try {
+        await run('crearPractica', estado.clave, { cancha: sCancha.value, motivo, fecha: sFecha.value, desde: sDesde.value, hasta: sHasta.value, semanal: cSemanal.checked });
+        ok.textContent = cSemanal.checked ? 'Listo. La práctica queda todas las semanas en ese horario.' : 'Listo. Ese horario quedó ocupado por la práctica.';
+        listarPracticas(lista);
+      } catch (e) { msg.textContent = msgError(e); }
+      finally { btn.disabled = false; btn.textContent = 'Guardar práctica'; }
+    };
+    listarPracticas(lista);
+  }
+
+  async function listarPracticas(lista) {
+    lista.replaceChildren(el('div', 'cargando', 'Cargando prácticas'));
+    try {
+      const todas = (await run('getReservasStaff', estado.clave, false)).filter(r => r.practica);
+      lista.replaceChildren();
+      if (!todas.length) { lista.append(el('p', 'muted', 'No hay prácticas cargadas para los próximos días.')); return; }
+      todas.forEach(r => {
+        const caja = el('div', 'res');
+        const izq = el('div');
+        izq.append(el('div', 'h', r.desde + ' a ' + r.hasta + ', ' + r.cancha));
+        izq.append(el('span', 'estado', r.nombre + (r.fijo ? ', todas las semanas' : '')));
+        izq.append(el('small', '', r.fechaLinda));
+        caja.append(izq);
+        const acc = el('div', 'acciones');
+        const boton = (texto, fn) => {
+          const b = el('button', 'mini', texto);
+          b.onclick = async () => {
+            if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = '¿Seguro?'; return; }
+            b.disabled = true; b.textContent = '…';
+            try { await fn(); listarPracticas(lista); } catch (e) { b.textContent = 'No se pudo'; b.title = msgError(e); }
+          };
+          acc.append(b);
+        };
+        boton(r.fijo ? 'Quitar este día' : 'Quitar', () => run('cambiarEstado', estado.clave, r.id, 'Cancelada'));
+        if (r.fijo) boton('Quitar todas las semanas', () => run('quitarPracticaSemanal', estado.clave, r.id));
+        caja.append(acc);
+        lista.append(caja);
+      });
+    } catch (e) {
+      lista.replaceChildren(el('div', 'error', msgError(e)));
     }
   }
 
